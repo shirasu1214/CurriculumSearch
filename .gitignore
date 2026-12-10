@@ -1,0 +1,7 @@
+pdf/
+__pycache__/
+*.pyc
+.venv/
+venv/
+.streamlit/secrets.toml
+app_backup_before_pdf.py
