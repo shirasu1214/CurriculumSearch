@@ -46,8 +46,8 @@
 </header>
 <main>
   <section>
-    <h2>1. PDF資料を選択</h2>
-    <p class="muted">文部科学省の公式ページから取得したPDFを選択してください。PDFの内容はこのブラウザ内で処理し、アプリのサーバーにはアップロードしません。</p>
+    <h2>1. PDF資料の管理</h2>
+   <p class="muted">初回のみ、文部科学省の公式ページから取得した14冊のPDFを登録してください。登録したPDFはこのブラウザ内に保存され、次回から自動的に読み込まれます。サーバーにはアップロードされません。</p>
 <p><strong>使用するPDFは、以下の14ファイルです。</strong></p>   
 <ul class="file-list">
 <li>H29総則編.pdf</li>
@@ -66,7 +66,9 @@
 <li>H29総合編.pdf</li>
 </ul> 
 <input id="pdfFiles" type="file" accept="application/pdf,.pdf" multiple>
-    <div id="fileStatus" class="notice">PDF資料がまだ選択されていません。</div>
+<div class="actions">
+  <button id="installBtn" disabled>14冊を登録・更新する</button>
+</div>    <div id="fileStatus" class="notice">PDF資料がまだ選択されていません。</div>
     <ul id="fileList" class="file-list"></ul>
     <p><a href="https://www.mext.go.jp/a_menu/shotou/new-cs/1387014.htm" target="_blank" rel="noopener">小学校学習指導要領解説（平成29年告示）・文部科学省</a></p>
   </section>
@@ -126,6 +128,55 @@ const domainSelect = $("domain");
 const domainBox = $("domainBox");
 const searchBtn = $("searchBtn");
 const loadedDocs = [];
+const installBtn = $("installBtn");
+
+const DB_NAME = "CurriculumSearchDB";
+const STORE_NAME = "pdfFiles";
+
+function openDatabase() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, 1);
+
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME, { keyPath: "name" });
+      }
+    };
+
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function savePdfFiles(files) {
+  const db = await openDatabase();
+
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(STORE_NAME, "readwrite");
+    const store = transaction.objectStore(STORE_NAME);
+
+    store.clear();
+
+    for (const file of files) {
+      store.put({
+        name: file.name,
+        data: file
+      });
+    }
+
+    transaction.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+
+    transaction.onerror = () => {
+      db.close();
+      reject(transaction.error);
+    };
+  });
+}
+
 let lastResults = [];
 
 function normalizeText(value) {
@@ -147,7 +198,47 @@ function updateDomains() {
 populateSubjects();
 updateDomains();
 subjectSelect.addEventListener("change", updateDomains);
+async function loadSavedPdfFiles() {
+  const db = await openDatabase();
 
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(STORE_NAME, "readonly");
+    const request = transaction.objectStore(STORE_NAME).getAll();
+
+    request.onsuccess = () => {
+      const files = request.result || [];
+      db.close();
+      resolve(files);
+    };
+
+    request.onerror = () => {
+      db.close();
+      reject(request.error);
+    };
+  });
+}
+installBtn.addEventListener("click", async () => {
+  const files = [...pdfInput.files].filter(
+    file => file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")
+  );
+
+  if (files.length !== 14) {
+    $("fileStatus").textContent = "14冊すべてのPDFを選択してください。";
+    return;
+  }
+
+  installBtn.disabled = true;
+  $("fileStatus").textContent = "PDFを保存しています…";
+
+  try {
+    await savePdfFiles(files);
+    $("fileStatus").textContent = "14冊のPDFをブラウザに保存しました。";
+  } catch (error) {
+    $("fileStatus").textContent = "保存に失敗しました：" + error.message;
+  } finally {
+    installBtn.disabled = false;
+  }
+});
 pdfInput.addEventListener("change", async () => {
   loadedDocs.length = 0;
   $("fileList").innerHTML = "";
@@ -155,6 +246,8 @@ pdfInput.addEventListener("change", async () => {
   $("resultCount").textContent = "検索結果はここに表示されます。";
   lastResults = [];
   const files = [...pdfInput.files].filter(f => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf"));
+installBtn.disabled = files.length !== 14;
+
   if (!files.length) {
     $("fileStatus").textContent = "PDF資料がまだ選択されていません。";
     searchBtn.disabled = true;
@@ -253,6 +346,53 @@ function findItemHighlights(items, keyword) {
   return items.map((item, index) => ({item,index})).filter(x => x.item.str && x.item.str.toLocaleLowerCase().includes(needle)).map(x=>x.index);
 }
 
+async function restoreSavedPdfFiles() {
+  try {
+    const savedFiles = await loadSavedPdfFiles();
+
+    if (!savedFiles.length) {
+      $("fileStatus").textContent = "初回登録が必要です。14冊のPDFを選択してください。";
+      return;
+    }
+
+    loadedDocs.length = 0;
+    $("fileList").innerHTML = "";
+    $("fileStatus").textContent = "保存済みのPDFを読み込んでいます…";
+    searchBtn.disabled = true;
+
+    for (const saved of savedFiles) {
+      try {
+        const file = new File([saved.data], saved.name, {
+          type: "application/pdf"
+        });
+
+        const bytes = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({data: bytes}).promise;
+
+        loadedDocs.push({file, pdf});
+
+        const li = document.createElement("li");
+        li.textContent = `${file.name}（${pdf.numPages}ページ）`;
+        $("fileList").appendChild(li);
+      } catch (error) {
+        const li = document.createElement("li");
+        li.textContent = `${saved.name}：読み込み失敗（${error.message}）`;
+        $("fileList").appendChild(li);
+      }
+    }
+
+    $("fileStatus").textContent =
+      `${loadedDocs.length}件の保存済みPDFを読み込みました。`;
+
+    searchBtn.disabled = loadedDocs.length === 0;
+
+  } catch (error) {
+    $("fileStatus").textContent =
+      "保存済みPDFの読み込みに失敗しました：" + error.message;
+  }
+}
+
+restoreSavedPdfFiles();
 searchBtn.addEventListener("click", async () => {
   const keyword = $("keyword").value.trim();
   if (!keyword) {
