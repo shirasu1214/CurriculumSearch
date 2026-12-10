@@ -1,4 +1,3 @@
-
 import streamlit as st
 import pymupdf
 from streamlit_pdf_viewer import pdf_viewer
@@ -13,6 +12,7 @@ st.set_page_config(
 )
 
 PDF_DIR = Path("pdf")
+PDF_DIR.mkdir(exist_ok=True)
 
 SUBJECTS = [
     "総則", "国語", "社会", "算数", "理科", "生活",
@@ -73,9 +73,24 @@ st.title("📚 学習指導要領・解説 検索システム")
 st.write("小学校学習指導要領の資料を検索します。")
 st.divider()
 
+# PDFはアプリに同梱せず、利用者自身が公式ページから取得して配置する。
 pdf_files = sorted(PDF_DIR.glob("*.pdf"))
 
 st.header("検索条件")
+
+if not pdf_files:
+    st.warning("PDF資料が見つかりません。")
+    st.write(
+        "文部科学省の公式ページから必要なPDFをダウンロードし、"
+        "このアプリと同じ場所にある「pdf」フォルダへ入れてください。"
+    )
+    st.markdown(
+        "[小学校学習指導要領解説（平成29年告示）・文部科学省](https://www.mext.go.jp/a_menu/shotou/new-cs/1387014.htm)"
+    )
+    st.caption(
+        "PDFフォルダの場所：CurriculumSearch\\pdf "
+        "（配布版では、起動ファイルと同じ階層にあるpdfフォルダ）"
+    )
 
 grade = st.selectbox(
     "学年",
@@ -277,7 +292,7 @@ def change_page(key, amount):
     st.session_state[key] += amount
 
 
-if st.button("検索"):
+if st.button("検索", disabled=not pdf_files):
 
     if not keyword.strip():
         st.warning("キーワードを入力してください。")
@@ -466,6 +481,7 @@ if pdf_files:
         st.write("📄", pdf_file.name)
 else:
     st.info("PDF資料がまだ登録されていません。")
+
 st.divider()
 st.subheader("出典・利用条件")
 
