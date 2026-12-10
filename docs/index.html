@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>学習指導要領・解説 検索システム</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+    body { margin: 0; background: #f5f7fa; color: #20252b; }
+    header { background: #173b63; color: white; padding: 24px max(18px, calc((100% - 1100px)/2)); }
+    header h1 { margin: 0 0 6px; font-size: 1.55rem; }
+    header p { margin: 0; opacity: .9; }
+    main { max-width: 1100px; margin: 24px auto; padding: 0 16px 48px; }
+    section, .result { background: white; border: 1px solid #dce2e9; border-radius: 12px; padding: 18px; margin-bottom: 18px; }
+    h2 { margin: 0 0 14px; font-size: 1.15rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+    label { display: block; font-weight: 600; font-size: .92rem; margin-bottom: 6px; }
+    input, select, button { font: inherit; }
+    input[type="text"], select, input[type="file"] { width: 100%; box-sizing: border-box; border: 1px solid #b8c3cf; border-radius: 8px; padding: 10px; background: white; }
+    button { border: 0; border-radius: 8px; padding: 10px 16px; background: #1769aa; color: white; cursor: pointer; font-weight: 600; }
+    button:disabled { background: #9ba8b5; cursor: not-allowed; }
+    button.secondary { background: #e8eef4; color: #263746; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 14px; }
+    .muted { color: #5c6875; font-size: .9rem; }
+    .notice { padding: 12px 14px; border-radius: 8px; background: #edf5ff; color: #214b72; margin: 12px 0; }
+    .error { background: #fff0f0; color: #8a2525; }
+    .file-list { margin: 8px 0 0; padding-left: 22px; }
+    .result summary { cursor: pointer; font-weight: 700; line-height: 1.5; }
+    .result { padding: 14px 16px; }
+    .snippet { white-space: pre-wrap; line-height: 1.65; background: #f7f9fb; padding: 12px; border-radius: 8px; overflow-wrap: anywhere; }
+    .meta { color: #596674; font-size: .88rem; margin: 10px 0; }
+    .pdf-wrap { margin-top: 12px; background: #e9edf2; border-radius: 8px; padding: 10px; overflow: auto; }
+    .page-shell { position: relative; margin: 0 auto; width: fit-content; max-width: 100%; background: white; box-shadow: 0 2px 10px #0002; }
+    canvas { display: block; max-width: 100%; height: auto; }
+    .pager { display: flex; gap: 12px; justify-content: center; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+    .pager span { font-size: .9rem; }
+    .hidden { display: none; }
+    footer { color: #66717c; font-size: .85rem; line-height: 1.6; }
+    @media (max-width: 600px) { header { padding: 18px; } header h1 { font-size: 1.25rem; } main { margin-top: 14px; } section { padding: 14px; } }
+  </style>
+</head>
+<body>
+<header>
+  <h1>📚 学習指導要領・解説 検索システム</h1>
+  <p>小学校学習指導要領の資料を、学年・教科・領域・キーワードで検索します。</p>
+</header>
+<main>
+  <section>
+    <h2>1. PDF資料を選択</h2>
+    <p class="muted">文部科学省の公式ページから取得したPDFを選択してください。PDFの内容はこのブラウザ内で処理し、アプリのサーバーにはアップロードしません。</p>
+    <input id="pdfFiles" type="file" accept="application/pdf,.pdf" multiple>
+    <div id="fileStatus" class="notice">PDF資料がまだ選択されていません。</div>
+    <ul id="fileList" class="file-list"></ul>
+    <p><a href="https://www.mext.go.jp/a_menu/shotou/new-cs/1387014.htm" target="_blank" rel="noopener">小学校学習指導要領解説（平成29年告示）・文部科学省</a></p>
+  </section>
+
+  <section>
+    <h2>2. 検索条件</h2>
+    <div class="grid">
+      <div><label for="grade">学年</label><select id="grade">
+        <option>すべて</option><option>第1学年</option><option>第2学年</option><option>第3学年</option><option>第4学年</option><option>第5学年</option><option>第6学年</option>
+      </select></div>
+      <div><label for="subject">教科</label><select id="subject"></select></div>
+      <div id="domainBox" class="hidden"><label for="domain">領域</label><select id="domain"></select></div>
+      <div><label for="keyword">キーワード</label><input id="keyword" type="text" placeholder="検索したい言葉を入力"></div>
+    </div>
+    <div class="actions"><button id="searchBtn" disabled>検索</button><span id="progress" class="muted"></span></div>
+    <div id="searchStatus" aria-live="polite"></div>
+  </section>
+
+  <section>
+    <h2>3. 検索結果</h2>
+    <div id="resultCount" class="muted">検索結果はここに表示されます。</div>
+    <div id="results"></div>
+  </section>
+
+  <section>
+    <h2>出典・利用条件</h2>
+    <p>資料名：小学校学習指導要領解説（平成29年告示）</p>
+    <p>発行：文部科学省</p>
+    <p>掲載元：<a href="https://www.mext.go.jp/a_menu/shotou/new-cs/1387014.htm" target="_blank" rel="noopener">文部科学省公式ページ</a></p>
+    <p>利用にあたっては、<a href="https://www.mext.go.jp/b_menu/1351168.htm" target="_blank" rel="noopener">文部科学省ウェブサイト利用規約</a>および各資料の権利関係を確認してください。</p>
+  </section>
+  <footer>このWeb版は選択されたPDFをブラウザ内で読み込みます。PDFファイルをサーバーへ送信する機能は実装していません。PDF.jsライブラリはCDNから読み込まれます。</footer>
+</main>
+
+<script type="module">
+import * as pdfjsLib from "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs";
+pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs";
+
+const SUBJECTS = ["総則","国語","社会","算数","理科","生活","音楽","図画工作","家庭","体育","外国語","道徳","総合的な学習の時間","特別活動"];
+const DOMAINS = {
+  "国語":["話すこと・聞くこと","書くこと","読むこと","知識及び技能"],
+  "算数":["数と計算","図形","測定","変化と関係","データの活用"],
+  "外国語":["聞くこと","読むこと","話すこと［やり取り］","話すこと［発表］","書くこと"]
+};
+const DOMAIN_PATTERNS = {
+  "話すこと・聞くこと":["話すこと・聞くこと","話すこと、聞くこと"],
+  "書くこと":["書くこと"], "読むこと":["読むこと"], "知識及び技能":["知識及び技能"],
+  "数と計算":["数と計算"], "図形":["図形"], "測定":["測定"], "変化と関係":["変化と関係"],
+  "データの活用":["データの活用"], "聞くこと":["聞くこと"],
+  "話すこと［やり取り］":["話すこと［やり取り］","話すこと(やり取り)","話すことやり取り"],
+  "話すこと［発表］":["話すこと［発表］","話すこと(発表)","話すこと発表"]
+};
+const $ = id => document.getElementById(id);
+const pdfInput = $("pdfFiles");
+const subjectSelect = $("subject");
+const domainSelect = $("domain");
+const domainBox = $("domainBox");
+const searchBtn = $("searchBtn");
+const loadedDocs = [];
+let lastResults = [];
+
+function normalizeText(value) {
+  return value.normalize("NFKC").replace(/\s+/g, "");
+}
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function populateSubjects() {
+  subjectSelect.innerHTML = "";
+  ["すべて", ...SUBJECTS].forEach(v => subjectSelect.add(new Option(v, v)));
+}
+function updateDomains() {
+  const list = DOMAINS[subjectSelect.value];
+  domainBox.classList.toggle("hidden", !list);
+  domainSelect.innerHTML = "";
+  ["すべて", ...(list || [])].forEach(v => domainSelect.add(new Option(v, v)));
+}
+populateSubjects();
+updateDomains();
+subjectSelect.addEventListener("change", updateDomains);
+
+pdfInput.addEventListener("change", async () => {
+  loadedDocs.length = 0;
+  $("fileList").innerHTML = "";
+  $("results").innerHTML = "";
+  $("resultCount").textContent = "検索結果はここに表示されます。";
+  lastResults = [];
+  const files = [...pdfInput.files].filter(f => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf"));
+  if (!files.length) {
+    $("fileStatus").textContent = "PDF資料がまだ選択されていません。";
+    searchBtn.disabled = true;
+    return;
+  }
+  $("fileStatus").textContent = `${files.length}件のPDFを読み込んでいます…`;
+  searchBtn.disabled = true;
+  for (const file of files) {
+    try {
+      const bytes = await file.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({data: bytes}).promise;
+      loadedDocs.push({file, pdf});
+      const li = document.createElement("li");
+      li.textContent = `${file.name}（${pdf.numPages}ページ）`;
+      $("fileList").appendChild(li);
+    } catch (err) {
+      const li = document.createElement("li");
+      li.textContent = `${file.name}：読み込み失敗（${err.message}）`;
+      $("fileList").appendChild(li);
+    }
+  }
+  $("fileStatus").textContent = `${loadedDocs.length}件のPDFを読み込みました。`;
+  searchBtn.disabled = loadedDocs.length === 0;
+});
+
+function matchesGrade(text, selectedGrade) {
+  if (selectedGrade === "すべて") return true;
+  const number = selectedGrade.match(/\d/)[0];
+  const normalized = text.normalize("NFKC");
+  if (new RegExp(`第\\s*${number}\\s*学年`).test(normalized)) return true;
+  for (let other = 1; other <= 6; other++) {
+    if (other === Number(number)) continue;
+    const pair = [Number(number), other].sort((a,b)=>a-b);
+    if (new RegExp(`第\\s*${pair[0]}\\s*[・、]\\s*${pair[1]}\\s*学年`).test(normalized)) return true;
+  }
+  return false;
+}
+function matchesSubject(filename, selectedSubject) {
+  if (selectedSubject === "すべて") return true;
+  let name = normalizeText(filename.replace(/\.pdf$/i, ""));
+  name = name.replace(/^H\d+/i, "").replace(/^平成\d+年?/, "");
+  if (selectedSubject === "総合的な学習の時間") return name.startsWith("総合");
+  return name.startsWith(normalizeText(selectedSubject));
+}
+function detectPageDomain(text, selectedSubject) {
+  if (!DOMAINS[selectedSubject]) return null;
+  const normalized = normalizeText(text);
+  const found = [];
+  for (const domainName of DOMAINS[selectedSubject]) {
+    for (const pattern of (DOMAIN_PATTERNS[domainName] || [domainName])) {
+      const position = normalized.lastIndexOf(normalizeText(pattern));
+      if (position >= 0) found.push([position, domainName]);
+    }
+  }
+  found.sort((a,b)=>a[0]-b[0]);
+  return found.length ? found[found.length-1][1] : null;
+}
+function extractParagraph(text, position) {
+  const paragraphs = text.split(/\n\s*\n/);
+  let cursor = 0;
+  for (const paragraph of paragraphs) {
+    const start = text.indexOf(paragraph, cursor);
+    if (start < 0) continue;
+    const end = start + paragraph.length;
+    if (start <= position && position < end) return paragraph.trim();
+    cursor = end;
+  }
+  return text.slice(Math.max(0, position-100), position+300);
+}
+function pageTextFromItems(items) {
+  let text = "";
+  let previousY = null;
+  for (const item of items) {
+    if (!item.str) continue;
+    const y = item.transform ? item.transform[5] : null;
+    if (previousY !== null && y !== null && Math.abs(y-previousY) > 3) text += "\n";
+    else if (text && !text.endsWith("\n")) text += " ";
+    text += item.str;
+    previousY = y;
+  }
+  return text;
+}
+function printedPageNumber(items, viewport) {
+  const candidates = [];
+  for (const item of items) {
+    if (!/^\d{1,4}$/.test(item.str.trim()) || !item.transform) continue;
+    const point = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
+    if (point[1] < viewport.height * .86) continue;
+    candidates.push({number:item.str.trim(), x:point[0], y:point[1]});
+  }
+  candidates.sort((a,b)=>Math.abs(a.x-viewport.width/2)-Math.abs(b.x-viewport.width/2) || b.y-a.y);
+  return candidates.length ? candidates[0].number : null;
+}
+function findItemHighlights(items, keyword) {
+  const needle = keyword.toLocaleLowerCase();
+  return items.map((item, index) => ({item,index})).filter(x => x.item.str && x.item.str.toLocaleLowerCase().includes(needle)).map(x=>x.index);
+}
+
+searchBtn.addEventListener("click", async () => {
+  const keyword = $("keyword").value.trim();
+  if (!keyword) {
+    $("searchStatus").innerHTML = '<div class="notice error">キーワードを入力してください。</div>';
+    return;
+  }
+  const grade = $("grade").value;
+  const subject = subjectSelect.value;
+  const domain = domainSelect.value;
+  const results = [];
+  $("results").innerHTML = "";
+  $("searchStatus").textContent = "";
+  searchBtn.disabled = true;
+  try {
+    for (const doc of loadedDocs) {
+      if (!matchesSubject(doc.file.name, subject)) continue;
+      let activeDomain = null;
+      for (let pageIndex = 0; pageIndex < doc.pdf.numPages; pageIndex++) {
+        $("progress").textContent = `${doc.file.name}：${pageIndex+1}/${doc.pdf.numPages}ページを検索中`;
+        const page = await doc.pdf.getPage(pageIndex+1);
+        const content = await page.getTextContent();
+        const text = pageTextFromItems(content.items);
+        const detected = detectPageDomain(text, subject);
+        if (detected) activeDomain = detected;
+        if (!text.toLocaleLowerCase().includes(keyword.toLocaleLowerCase())) continue;
+        if (!matchesGrade(text, grade)) continue;
+        if (domain !== "すべて" && activeDomain !== domain) continue;
+        const position = text.toLocaleLowerCase().indexOf(keyword.toLocaleLowerCase());
+        const viewport = page.getViewport({scale:1});
+        results.push({
+          doc, pageIndex, pageNumber:pageIndex+1, printedNumber:printedPageNumber(content.items, viewport),
+          paragraph:extractParagraph(text, position), domain:activeDomain, keyword,
+          textItems:content.items
+        });
+      }
+    }
+    lastResults = results;
+    $("resultCount").textContent = `検索結果：${results.length}ページ`;
+    if (!results.length) $("results").innerHTML = '<p class="muted">該当する文章は見つかりませんでした。</p>';
+    results.forEach((result, i) => renderResult(result, i));
+  } catch (err) {
+    $("searchStatus").innerHTML = `<div class="notice error">検索中にエラーが発生しました：${escapeHtml(err.message)}</div>`;
+  } finally {
+    $("progress").textContent = "";
+    searchBtn.disabled = loadedDocs.length === 0;
+  }
+});
+
+function renderResult(result, index) {
+  const details = document.createElement("details");
+  details.className = "result";
+  const pageLabel = result.printedNumber ? `印刷ページ ${result.printedNumber}` : `印刷ページ不明（PDF通し ${result.pageNumber}）`;
+  const summary = document.createElement("summary");
+  summary.textContent = `${result.doc.file.name} ｜ ${pageLabel}`;
+  details.appendChild(summary);
+  const meta = document.createElement("div");
+  meta.className = "meta";
+  meta.textContent = `PDF通しページ：${result.pageNumber} ｜ 領域：${result.domain || "不明"}`;
+  details.appendChild(meta);
+  const copy = document.createElement("button");
+  copy.className = "secondary";
+  copy.textContent = "コピー用テキストをコピー";
+  copy.addEventListener("click", async () => {
+    const value = `【出典】${result.doc.file.name}\n【印刷ページ】${result.printedNumber || "不明"}\n【PDF通しページ】${result.pageNumber}\n【領域】${result.domain || "不明"}\n\n${result.paragraph}`;
+    try { await navigator.clipboard.writeText(value); copy.textContent = "コピーしました"; }
+    catch { copy.textContent = "コピーできませんでした"; }
+  });
+  details.appendChild(copy);
+  const snippet = document.createElement("pre");
+  snippet.className = "snippet";
+  snippet.textContent = result.paragraph;
+  details.appendChild(snippet);
+  const pager = document.createElement("div");
+  pager.className = "pager";
+  const prev = document.createElement("button");
+  prev.className = "secondary"; prev.textContent = "← 前のページ"; prev.disabled = result.pageIndex === 0;
+  const pageLabelEl = document.createElement("span");
+  pageLabelEl.textContent = `PDF ${result.pageNumber} / ${result.doc.pdf.numPages} ページ`;
+  const next = document.createElement("button");
+  next.className = "secondary"; next.textContent = "次のページ →"; next.disabled = result.pageIndex >= result.doc.pdf.numPages-1;
+  pager.append(prev,pageLabelEl,next);
+  details.appendChild(pager);
+  const pdfWrap = document.createElement("div");
+  pdfWrap.className = "pdf-wrap";
+  const canvas = document.createElement("canvas");
+  pdfWrap.appendChild(canvas);
+  details.appendChild(pdfWrap);
+  let currentPage = result.pageIndex;
+  let rendering = false;
+  async function drawPage(pageNo) {
+    if (rendering) return;
+    rendering = true;
+    try {
+      const page = await result.doc.pdf.getPage(pageNo+1);
+      const scale = Math.min(1.45, (pdfWrap.clientWidth-20)/page.getViewport({scale:1}).width);
+      const viewport = page.getViewport({scale:Math.max(.5,scale)});
+      const outputScale = window.devicePixelRatio || 1;
+      const ctx = canvas.getContext("2d");
+      canvas.width = Math.floor(viewport.width*outputScale);
+      canvas.height = Math.floor(viewport.height*outputScale);
+      canvas.style.width = `${viewport.width}px`;
+      canvas.style.height = `${viewport.height}px`;
+      await page.render({canvasContext:ctx, viewport, transform:outputScale!==1?[outputScale,0,0,outputScale,0,0]:null}).promise;
+      const content = await page.getTextContent();
+      const needle = result.keyword.toLocaleLowerCase();
+      ctx.save();
+      ctx.scale(outputScale, outputScale);
+      ctx.fillStyle = "rgba(255, 235, 0, 0.42)";
+      for (const item of content.items) {
+        if (!item.str || !item.str.toLocaleLowerCase().includes(needle) || !item.transform) continue;
+        const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
+        const height = Math.max(5, Math.hypot(tx[2], tx[3]));
+        const width = Math.max(5, item.width*viewport.scale);
+        ctx.fillRect(tx[4], tx[5]-height, width, height*1.18);
+      }
+      ctx.restore();
+      currentPage = pageNo;
+      pageLabelEl.textContent = `PDF ${currentPage+1} / ${result.doc.pdf.numPages} ページ`;
+      prev.disabled = currentPage === 0;
+      next.disabled = currentPage >= result.doc.pdf.numPages-1;
+    } catch (err) {
+      pdfWrap.textContent = `PDF表示エラー：${err.message}`;
+    } finally { rendering = false; }
+  }
+  prev.addEventListener("click",()=>drawPage(currentPage-1));
+  next.addEventListener("click",()=>drawPage(currentPage+1));
+  details.addEventListener("toggle",()=>{ if(details.open && !canvas.width) drawPage(currentPage); });
+  $("results").appendChild(details);
+}
+</script>
+</body>
+</html>
